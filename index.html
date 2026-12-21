@@ -1,0 +1,937 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" href="data:," />
+  <title>Melouz — Adaptive Audio Engine</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #121722;
+      --panel-2: #171d2b;
+      --border: #252f42;
+      --text: #e8eef7;
+      --muted: #8b98b0;
+      --accent: #38bdf8;
+      --green: #34d399;
+      --amber: #f59e0b;
+      --red: #f87171;
+      --radius: 12px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.45;
+    }
+    .wrap {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 20px 20px 44px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 36px; height: 36px; border-radius: 10px;
+      background: linear-gradient(135deg, #0ea5e9, #10b981);
+      display: grid; place-items: center;
+      font-weight: 800; font-size: 18px; color: #041016;
+    }
+    .brand h1 { margin: 0; font-size: 20px; letter-spacing: 0.4px; }
+    .brand p { margin: 0; font-size: 12px; color: var(--muted); }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 10px; border-radius: 999px;
+      background: var(--panel); border: 1px solid var(--border);
+      font-size: 11.5px; color: var(--muted); font-family: var(--mono);
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+    .dot.ok { background: var(--green); box-shadow: 0 0 8px rgba(52,211,153,0.6); }
+    .dot.err { background: var(--red); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1.45fr 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 920px) { .grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 18px;
+    }
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 14px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .scenarios {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    @media (max-width: 560px) { .scenarios { grid-template-columns: 1fr; } }
+    .sc-btn {
+      text-align: left;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 12px;
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .sc-btn:hover { border-color: #3b4b68; }
+    .sc-btn.active { border-color: var(--accent); background: #132235; }
+    .sc-title { font-weight: 600; font-size: 13.5px; margin-bottom: 2px; }
+    .sc-desc { font-size: 11.5px; color: var(--muted); margin-bottom: 7px; }
+    .sc-meta {
+      display: flex; gap: 10px;
+      font-family: var(--mono); font-size: 11px; color: var(--green);
+    }
+    .sc-meta span.rtf { color: var(--accent); }
+
+    .player-bar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+    }
+    .btn {
+      border: 1px solid var(--border);
+      background: #1f293a;
+      color: var(--text);
+      border-radius: 8px;
+      padding: 7px 13px;
+      font-size: 13px; font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .btn:hover:not(:disabled) { border-color: var(--accent); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn.primary { background: var(--accent); color: #05131c; border-color: var(--accent); }
+    .btn.danger { background: rgba(248,113,113,0.16); border-color: var(--red); color: #fecaca; }
+
+    .ab-group {
+      display: inline-flex;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .ab-group button {
+      border: 0; border-radius: 0; padding: 7px 14px;
+      background: #151c29; color: var(--muted);
+      font-size: 12.5px; font-weight: 700; cursor: pointer;
+    }
+    .ab-group button.raw-on { background: var(--amber); color: #1a1102; }
+    .ab-group button.enh-on { background: var(--green); color: #041d15; }
+
+    .seek { flex: 1; min-width: 140px; accent-color: var(--accent); }
+    .time { font-family: var(--mono); font-size: 12px; color: var(--muted); min-width: 78px; text-align: right; }
+
+    .canvas-box {
+      position: relative;
+      background: #070a0f;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+    canvas { display: block; width: 100%; }
+    #specCanvas { height: 190px; }
+    #waveCanvas { height: 70px; }
+    .canvas-label {
+      position: absolute; top: 6px; left: 9px;
+      font-family: var(--mono); font-size: 10.5px;
+      color: rgba(232,238,247,0.75);
+      background: rgba(7,10,15,0.65);
+      padding: 2px 6px; border-radius: 5px;
+      pointer-events: none;
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    @media (max-width: 560px) { .metrics { grid-template-columns: repeat(2, 1fr); } }
+    .metric {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 10px;
+    }
+    .metric .k { font-size: 11px; color: var(--muted); }
+    .metric .v { font-family: var(--mono); font-size: 16px; font-weight: 700; margin-top: 2px; }
+    .metric .v.green { color: var(--green); }
+    .metric .v.cyan { color: var(--accent); }
+
+    .meter-row { margin-bottom: 12px; }
+    .meter-head {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; margin-bottom: 5px;
+    }
+    .meter-head span.mono { font-family: var(--mono); color: var(--text); }
+    .bar-bg {
+      height: 11px; border-radius: 999px;
+      background: #080c12; border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #0ea5e9, #34d399);
+      transition: width 0.08s linear;
+    }
+    .bar-fill.level { background: linear-gradient(90deg, #34d399, #f59e0b 75%, #f87171); }
+
+    .gate-pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 6px 12px; border-radius: 999px;
+      font-family: var(--mono); font-size: 12px; font-weight: 700;
+      border: 1px solid rgba(52,211,153,0.4);
+      background: rgba(52,211,153,0.1);
+      color: var(--green);
+    }
+    .gate-pill.alert {
+      border-color: rgba(248,113,113,0.65);
+      background: rgba(248,113,113,0.2);
+      color: #fecaca;
+    }
+
+    .ctl-row {
+      display: flex; flex-direction: column; gap: 4px;
+      margin-bottom: 11px;
+      font-size: 12.5px;
+    }
+    .ctl-row label {
+      display: flex; justify-content: space-between; color: var(--muted);
+    }
+    .ctl-row label strong { font-family: var(--mono); color: var(--text); }
+    .inline-ctls {
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+      margin-top: 6px; font-size: 12.5px; color: var(--muted);
+    }
+    .inline-ctls label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+    select {
+      background: var(--panel-2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 6px;
+      padding: 4px 8px; font-size: 12px;
+    }
+    .status-line {
+      font-family: var(--mono); font-size: 11.5px;
+      color: var(--muted); min-height: 18px; margin-top: 8px;
+    }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .dropzone {
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--muted);
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .dropzone:hover, .dropzone.drag { border-color: var(--accent); color: var(--text); }
+    .hint { font-size: 11.5px; color: var(--muted); margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="logo">M</div>
+        <div>
+          <h1>Melouz</h1>
+          <p>CPU-Only Adaptive Noise Suppression &amp; Speech Detection Studio</p>
+        </div>
+      </div>
+      <div class="badges">
+        <span class="badge"><span id="dotDf" class="dot"></span>DeepFilterNet3</span>
+        <span class="badge"><span id="dotVad" class="dot"></span><span id="lblVad">Silero VAD</span></span>
+        <span class="badge"><span id="dotSr" class="dot ok"></span><span id="lblSr">48 kHz Ready</span></span>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div>
+        <div class="card">
+          <h2>
+            <span>A/B Audio Studio</span>
+            <span id="activeClipName" style="font-family:var(--mono);font-size:11.5px;color:var(--accent);text-transform:none;">Loading…</span>
+          </h2>
+
+          <div id="scenarioGrid" class="scenarios"></div>
+
+          <div class="player-bar">
+            <button id="playBtn" class="btn primary" disabled>▶ Play</button>
+            <div class="ab-group">
+              <button id="btnRaw" type="button">RAW</button>
+              <button id="btnEnh" type="button" class="enh-on">ENHANCED</button>
+            </div>
+            <input id="seekBar" class="seek" type="range" min="0" max="10" step="0.02" value="0" />
+            <span id="timeLbl" class="time">0.0 / 0.0s</span>
+          </div>
+
+          <div class="canvas-box">
+            <span class="canvas-label" id="specLabel">SPECTROGRAM · 0 – 16 kHz</span>
+            <canvas id="specCanvas" width="760" height="190"></canvas>
+          </div>
+          <div class="canvas-box">
+            <span class="canvas-label">WAVEFORM</span>
+            <canvas id="waveCanvas" width="760" height="70"></canvas>
+          </div>
+
+          <div class="metrics">
+            <div class="metric"><div class="k">Noise Reduction</div><div id="mRed" class="v green">—</div></div>
+            <div class="metric"><div class="k">Processing RTF</div><div id="mRtf" class="v cyan">—</div></div>
+            <div class="metric"><div class="k">RMS Raw / Enh</div><div id="mRms" class="v">—</div></div>
+            <div class="metric"><div class="k">Atten Limit</div><div id="mAtten" class="v">—</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <h2>
+            <span>Live Telemetry &amp; Gatekeeper</span>
+            <span id="gatePill" class="gate-pill">NOMINAL</span>
+          </h2>
+
+          <div class="meter-row">
+            <div class="meter-head">
+              <span>Silero VAD Speech Confidence</span>
+              <span id="vadVal" class="mono">0%</span>
+            </div>
+            <div class="bar-bg"><div id="vadBar" class="bar-fill"></div></div>
+          </div>
+
+          <div class="meter-row">
+            <div class="meter-head">
+              <span>Input Level (RMS / Peak)</span>
+              <span id="lvlVal" class="mono">-∞ / -∞ dBFS</span>
+            </div>
+            <div class="bar-bg"><div id="lvlBar" class="bar-fill level"></div></div>
+          </div>
+
+          <div class="actions">
+            <button id="micBtn" class="btn primary">Start Live Mic</button>
+            <button id="recBtn" class="btn">Record 6s &amp; Compare</button>
+          </div>
+
+          <div class="inline-ctls">
+            <label><input id="chkDenoise" type="checkbox" checked /> Live DFN3 chunks</label>
+            <label><input id="chkMonitor" type="checkbox" /> Headphone monitor</label>
+          </div>
+
+          <div id="liveStatus" class="status-line">Idle. Use headphones before enabling monitor.</div>
+        </div>
+
+        <div class="card">
+          <h2>DSP &amp; Model Controls</h2>
+
+          <div class="ctl-row">
+            <label for="attenSlider">Attenuation Limit <strong id="attenVal">25 dB</strong></label>
+            <input id="attenSlider" type="range" min="0" max="100" step="1" value="25" />
+          </div>
+
+          <div class="ctl-row">
+            <label for="gateSlider">Peak Gatekeeper Threshold <strong id="gateVal">-6 dBFS</strong></label>
+            <input id="gateSlider" type="range" min="-24" max="-1" step="1" value="-6" />
+          </div>
+
+          <div class="inline-ctls">
+            <label><input id="chkPf" type="checkbox" /> Post-filter (--pf)</label>
+            <label><input id="chkHp" type="checkbox" /> 80 Hz High-Pass</label>
+            <label>Notch:
+              <select id="selNotch">
+                <option value="0">Off</option>
+                <option value="50">50 Hz</option>
+                <option value="60">60 Hz</option>
+              </select>
+            </label>
+          </div>
+          <p class="hint">Pre-filters (SciPy biquad) run before DeepFilterNet3. Controls apply live to mic, recordings, and uploads.</p>
+        </div>
+
+        <div class="card">
+          <h2>Upload Custom Audio (WAV / FLAC / OGG)</h2>
+          <div id="dropzone" class="dropzone">
+            Click or drop an audio file here (up to 60 s / 30 MB) to run Melouz &amp; A/B compare
+          </div>
+          <input id="fileInput" type="file" accept=".wav,.flac,.ogg,audio/wav,audio/flac,audio/ogg" hidden />
+          <div id="uploadStatus" class="status-line"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const $ = (id) => document.getElementById(id);
+
+      let audioCtx = null;
+      let analyser = null;
+      let rafId = null;
+
+      let rawBuf = null;
+      let enhBuf = null;
+      let rawSrc = null;
+      let enhSrc = null;
+      let rawGain = null;
+      let enhGain = null;
+      let isPlaying = false;
+      let activeMode = "enhanced";
+      let playStartCtxTime = 0;
+      let playOffset = 0;
+      let pairDuration = 0;
+
+      let micStream = null;
+      let liveCtx = null;
+      let liveProc = null;
+      let liveWs = null;
+      let livePlayTime = 0;
+      let isRecording = false;
+
+      const specCanvas = $("specCanvas");
+      const specCtx = specCanvas.getContext("2d");
+      const waveCanvas = $("waveCanvas");
+      const waveCtx = waveCanvas.getContext("2d");
+      specCtx.fillStyle = "#070a0f";
+      specCtx.fillRect(0, 0, specCanvas.width, specCanvas.height);
+
+      function ensureAudioCtx() {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 2048;
+          analyser.smoothingTimeConstant = 0.72;
+          analyser.connect(audioCtx.destination);
+        }
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        return audioCtx;
+      }
+
+      function colorMap(v) {
+        const t = Math.max(0, Math.min(1, v / 255));
+        if (t < 0.25) return [7 + t * 40, 12 + t * 140, 26 + t * 240];
+        if (t < 0.55) {
+          const u = (t - 0.25) / 0.3;
+          return [17 + u * 25, 47 + u * 165, 86 + u * 130];
+        }
+        if (t < 0.82) {
+          const u = (t - 0.55) / 0.27;
+          return [42 + u * 203, 212 - u * 45, 216 - u * 190];
+        }
+        const u = (t - 0.82) / 0.18;
+        return [245 + u * 10, 167 + u * 85, 26 + u * 210];
+      }
+
+      function startVisualizerLoop() {
+        if (rafId) return;
+        const freq = new Uint8Array(1024);
+        const wave = new Uint8Array(2048);
+
+        function tick() {
+          rafId = requestAnimationFrame(tick);
+          const act = analyser;
+          if (act) {
+            const bins = Math.min(freq.length, act.frequencyBinCount);
+            act.getByteFrequencyData(freq);
+            act.getByteTimeDomainData(wave);
+
+            const w = specCanvas.width, h = specCanvas.height;
+            specCtx.drawImage(specCanvas, 2, 0, w - 2, h, 0, 0, w - 2, h);
+            const nyq = (audioCtx ? audioCtx.sampleRate : 48000) / 2;
+            const maxFreq = Math.min(16000, nyq);
+            const maxBin = Math.max(1, Math.floor((maxFreq / nyq) * bins));
+
+            for (let y = 0; y < h; y++) {
+              const frac = 1 - y / h;
+              const binIdx = Math.min(maxBin - 1, Math.floor(Math.pow(frac, 1.8) * maxBin));
+              const [r, g, b] = colorMap(freq[binIdx]);
+              specCtx.fillStyle = `rgb(${r|0},${g|0},${b|0})`;
+              specCtx.fillRect(w - 2, y, 2, 1);
+            }
+
+            const ww = waveCanvas.width, wh = waveCanvas.height;
+            waveCtx.fillStyle = "#070a0f";
+            waveCtx.fillRect(0, 0, ww, wh);
+            waveCtx.strokeStyle = activeMode === "enhanced" ? "#34d399" : "#f59e0b";
+            waveCtx.lineWidth = 1.6;
+            waveCtx.beginPath();
+            const step = wave.length / ww;
+            for (let x = 0; x < ww; x++) {
+              const val = (wave[Math.floor(x * step)] - 128) / 128;
+              const y = wh / 2 + val * (wh * 0.44);
+              if (x === 0) waveCtx.moveTo(x, y);
+              else waveCtx.lineTo(x, y);
+            }
+            waveCtx.stroke();
+          }
+
+          if (isPlaying && pairDuration > 0 && audioCtx) {
+            const elapsed = (playOffset + (audioCtx.currentTime - playStartCtxTime)) % pairDuration;
+            $("seekBar").value = elapsed.toFixed(2);
+            $("timeLbl").textContent = `${elapsed.toFixed(1)} / ${pairDuration.toFixed(1)}s`;
+          }
+        }
+        tick();
+      }
+
+      function stopPlaybackNodes() {
+        if (rawSrc) { try { rawSrc.stop(); } catch (_) {} rawSrc.disconnect(); rawSrc = null; }
+        if (enhSrc) { try { enhSrc.stop(); } catch (_) {} enhSrc.disconnect(); enhSrc = null; }
+        if (rawGain) { rawGain.disconnect(); rawGain = null; }
+        if (enhGain) { enhGain.disconnect(); enhGain = null; }
+      }
+
+      function pauseAB() {
+        if (!isPlaying) return;
+        if (audioCtx && pairDuration > 0) {
+          playOffset = (playOffset + (audioCtx.currentTime - playStartCtxTime)) % pairDuration;
+        }
+        stopPlaybackNodes();
+        isPlaying = false;
+        $("playBtn").textContent = "▶ Play";
+      }
+
+      function applyGainMode(immediate = false) {
+        $("btnRaw").className = activeMode === "raw" ? "raw-on" : "";
+        $("btnEnh").className = activeMode === "enhanced" ? "enh-on" : "";
+        $("specLabel").textContent = `SPECTROGRAM · ${activeMode.toUpperCase()} · 0 – 16 kHz`;
+        if (!audioCtx || !rawGain || !enhGain) return;
+        const now = audioCtx.currentTime;
+        const targetRaw = activeMode === "raw" ? 1 : 0;
+        const targetEnh = activeMode === "enhanced" ? 1 : 0;
+        if (immediate) {
+          rawGain.gain.setValueAtTime(targetRaw, now);
+          enhGain.gain.setValueAtTime(targetEnh, now);
+        } else {
+          rawGain.gain.cancelScheduledValues(now);
+          enhGain.gain.cancelScheduledValues(now);
+          rawGain.gain.linearRampToValueAtTime(targetRaw, now + 0.015);
+          enhGain.gain.linearRampToValueAtTime(targetEnh, now + 0.015);
+        }
+      }
+
+      function startAB(offset = playOffset) {
+        if (!rawBuf || !enhBuf) return;
+        const ctx = ensureAudioCtx();
+        stopPlaybackNodes();
+
+        pairDuration = Math.min(rawBuf.duration, enhBuf.duration);
+        playOffset = Math.max(0, Math.min(offset, Math.max(0, pairDuration - 0.05)));
+
+        rawSrc = ctx.createBufferSource();
+        enhSrc = ctx.createBufferSource();
+        rawSrc.buffer = rawBuf;
+        enhSrc.buffer = enhBuf;
+        rawSrc.loop = true;
+        enhSrc.loop = true;
+        rawSrc.loopStart = 0;
+        enhSrc.loopStart = 0;
+        rawSrc.loopEnd = pairDuration;
+        enhSrc.loopEnd = pairDuration;
+
+        rawGain = ctx.createGain();
+        enhGain = ctx.createGain();
+        rawSrc.connect(rawGain).connect(analyser);
+        enhSrc.connect(enhGain).connect(analyser);
+
+        applyGainMode(true);
+        playStartCtxTime = ctx.currentTime;
+        rawSrc.start(playStartCtxTime, playOffset);
+        enhSrc.start(playStartCtxTime, playOffset);
+        isPlaying = true;
+        $("playBtn").textContent = "❚❚ Pause";
+        startVisualizerLoop();
+      }
+
+      function updateMetrics(m) {
+        const red = typeof m.reduction_db === "number" ? `${m.reduction_db >= 0 ? "+" : ""}${m.reduction_db.toFixed(2)} dB` : "—";
+        $("mRed").textContent = red;
+        $("mRtf").textContent = typeof m.rtf === "number" ? `${m.rtf.toFixed(3)}x` : "—";
+        $("mRms").textContent = (typeof m.rms_db_before === "number" && typeof m.rms_db_after === "number")
+          ? `${m.rms_db_before.toFixed(1)} / ${m.rms_db_after.toFixed(1)}`
+          : "—";
+        $("mAtten").textContent = typeof m.atten_lim_db === "number" ? `${m.atten_lim_db.toFixed(0)} dB` : "—";
+      }
+
+      async function loadPair(rawUrl, enhUrl, label, metrics, autoPlay = false) {
+        pauseAB();
+        $("playBtn").disabled = true;
+        $("activeClipName").textContent = `Loading ${label}…`;
+        const ctx = ensureAudioCtx();
+        const [rRes, eRes] = await Promise.all([fetch(rawUrl), fetch(enhUrl)]);
+        if (!rRes.ok || !eRes.ok) throw new Error("Failed to fetch audio pair");
+        const [rArr, eArr] = await Promise.all([rRes.arrayBuffer(), eRes.arrayBuffer()]);
+        [rawBuf, enhBuf] = await Promise.all([ctx.decodeAudioData(rArr), ctx.decodeAudioData(eArr)]);
+        pairDuration = Math.min(rawBuf.duration, enhBuf.duration);
+        playOffset = 0;
+        $("seekBar").max = pairDuration.toFixed(2);
+        $("seekBar").value = "0";
+        $("timeLbl").textContent = `0.0 / ${pairDuration.toFixed(1)}s`;
+        $("activeClipName").textContent = label;
+        $("playBtn").disabled = false;
+        updateMetrics(metrics);
+        startVisualizerLoop();
+        if (autoPlay) startAB(0);
+      }
+
+      async function checkHealth() {
+        try {
+          const h = await (await fetch("/api/health")).json();
+          $("dotDf").className = "dot " + (h.deep_filter_ready && h.model_ready ? "ok" : "err");
+          $("dotVad").className = "dot " + (h.vad_ready ? "ok" : "err");
+          $("lblVad").textContent = h.vad_ready ? `Silero VAD (${h.vad_mode})` : "VAD Offline";
+        } catch (_) {
+          $("dotDf").className = "dot err";
+          $("dotVad").className = "dot err";
+        }
+      }
+
+      async function loadScenarios() {
+        const res = await fetch("/api/scenarios");
+        const manifest = await res.json();
+        const grid = $("scenarioGrid");
+        grid.innerHTML = "";
+        (manifest.scenarios || []).forEach((sc, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "sc-btn" + (idx === 0 ? " active" : "");
+
+          const title = document.createElement("div");
+          title.className = "sc-title";
+          title.textContent = sc.label;
+
+          const desc = document.createElement("div");
+          desc.className = "sc-desc";
+          desc.textContent = sc.description;
+
+          const meta = document.createElement("div");
+          meta.className = "sc-meta";
+          const redSpan = document.createElement("span");
+          redSpan.textContent = `Δ ${sc.reduction_db.toFixed(2)} dB`;
+          const rtfSpan = document.createElement("span");
+          rtfSpan.className = "rtf";
+          rtfSpan.textContent = `RTF ${sc.rtf.toFixed(3)}`;
+          meta.append(redSpan, rtfSpan);
+
+          btn.append(title, desc, meta);
+          btn.addEventListener("click", () => {
+            document.querySelectorAll(".sc-btn").forEach((b) => b.classList.remove("active"));
+            btn.classList.add("active");
+            loadPair(
+              `/demo_assets/${sc.raw_file}`,
+              `/demo_assets/${sc.enhanced_file}`,
+              sc.label,
+              sc,
+              true
+            ).catch((err) => { $("activeClipName").textContent = err.message; });
+          });
+          grid.appendChild(btn);
+        });
+
+        if (manifest.scenarios && manifest.scenarios.length > 0) {
+          const first = manifest.scenarios[0];
+          await loadPair(
+            `/demo_assets/${first.raw_file}`,
+            `/demo_assets/${first.enhanced_file}`,
+            first.label,
+            first,
+            false
+          );
+        }
+      }
+
+      $("playBtn").addEventListener("click", () => (isPlaying ? pauseAB() : startAB(playOffset)));
+      $("btnRaw").addEventListener("click", () => { activeMode = "raw"; applyGainMode(false); });
+      $("btnEnh").addEventListener("click", () => { activeMode = "enhanced"; applyGainMode(false); });
+      $("seekBar").addEventListener("input", (e) => {
+        const t = parseFloat(e.target.value);
+        if (isPlaying) startAB(t);
+        else {
+          playOffset = t;
+          $("timeLbl").textContent = `${t.toFixed(1)} / ${pairDuration.toFixed(1)}s`;
+        }
+      });
+
+      function currentConfig(sr) {
+        return {
+          type: "config",
+          sample_rate: sr,
+          atten_lim_db: parseFloat($("attenSlider").value),
+          post_filter: $("chkPf").checked,
+          highpass_hz: $("chkHp").checked ? 80.0 : 0.0,
+          notch_hz: parseFloat($("selNotch").value),
+          denoise_enabled: $("chkDenoise").checked,
+          monitor_enabled: $("chkMonitor").checked,
+          gate_threshold_db: parseFloat($("gateSlider").value),
+        };
+      }
+
+      function pushWsConfig() {
+        if (liveWs && liveWs.readyState === WebSocket.OPEN && liveCtx) {
+          liveWs.send(JSON.stringify(currentConfig(liveCtx.sampleRate)));
+        }
+      }
+
+      $("attenSlider").addEventListener("input", (e) => {
+        $("attenVal").textContent = `${e.target.value} dB`;
+        pushWsConfig();
+      });
+      $("gateSlider").addEventListener("input", (e) => {
+        $("gateVal").textContent = `${e.target.value} dBFS`;
+        pushWsConfig();
+      });
+      ["chkPf", "chkHp", "selNotch", "chkDenoise", "chkMonitor"].forEach((id) => {
+        $(id).addEventListener("change", pushWsConfig);
+      });
+
+      async function stopLiveMic() {
+        if (liveProc) { liveProc.disconnect(); liveProc.onaudioprocess = null; liveProc = null; }
+        if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
+        if (liveWs) { try { liveWs.close(); } catch (_) {} liveWs = null; }
+        if (liveCtx) { try { await liveCtx.close(); } catch (_) {} liveCtx = null; }
+        $("micBtn").textContent = "Start Live Mic";
+        $("micBtn").className = "btn primary";
+        $("gatePill").className = "gate-pill";
+        $("gatePill").textContent = "NOMINAL";
+        $("liveStatus").textContent = "Mic stopped.";
+      }
+
+      async function startLiveMic() {
+        if (isRecording) return;
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: false,
+              noiseSuppression: false,
+              autoGainControl: false,
+            },
+          });
+        } catch (err) {
+          $("liveStatus").textContent = `Mic error: ${err.message}`;
+          return;
+        }
+        liveCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (liveCtx.state === "suspended") await liveCtx.resume();
+        const nativeSr = liveCtx.sampleRate;
+        $("lblSr").textContent = `${(nativeSr / 1000).toFixed(1)} kHz Native`;
+        livePlayTime = liveCtx.currentTime;
+
+        const proto = location.protocol === "https:" ? "wss:" : "ws:";
+        liveWs = new WebSocket(`${proto}//${location.host}/ws/live`);
+        liveWs.binaryType = "arraybuffer";
+
+        liveWs.onopen = () => {
+          liveWs.send(JSON.stringify(currentConfig(nativeSr)));
+          $("liveStatus").textContent = `Streaming @ ${nativeSr} Hz (EC/NS/AGC disabled)`;
+        };
+
+        liveWs.onmessage = (ev) => {
+          if (typeof ev.data === "string") {
+            const msg = JSON.parse(ev.data);
+            if (msg.type === "telemetry") {
+              const vp = Math.round(msg.vad_prob * 100);
+              $("vadVal").textContent = `${vp}%` + (vp >= 50 ? " · SPEECH" : "");
+              $("vadBar").style.width = `${vp}%`;
+              const rmsPct = Math.max(0, Math.min(100, ((msg.rms_db + 60) / 60) * 100));
+              $("lvlBar").style.width = `${rmsPct}%`;
+              $("lvlVal").textContent = `${msg.rms_db.toFixed(1)} / ${msg.peak_db.toFixed(1)} dBFS`;
+              if (msg.impulse_alert) {
+                $("gatePill").className = "gate-pill alert";
+                $("gatePill").textContent = "LIMIT / PEAK";
+              } else {
+                $("gatePill").className = "gate-pill";
+                $("gatePill").textContent = "NOMINAL";
+              }
+            } else if (msg.type === "chunk_stats") {
+              $("liveStatus").textContent =
+                `DFN3 live chunk: Δ ${msg.reduction_db.toFixed(2)} dB · RTF ${msg.rtf.toFixed(3)} (${msg.processing_ms} ms)`;
+            }
+          } else if (liveCtx && $("chkMonitor").checked) {
+            const f32 = new Float32Array(ev.data);
+            const buf = liveCtx.createBuffer(1, f32.length, liveCtx.sampleRate);
+            buf.getChannelData(0).set(f32);
+            const src = liveCtx.createBufferSource();
+            src.buffer = buf;
+            src.connect(liveCtx.destination);
+            const now = liveCtx.currentTime;
+            if (livePlayTime < now + 0.03 || livePlayTime > now + 2.5) livePlayTime = now + 0.08;
+            src.start(livePlayTime);
+            livePlayTime += buf.duration;
+          }
+        };
+
+        liveWs.onclose = () => {
+          if (micStream) stopLiveMic();
+        };
+
+        const micSource = liveCtx.createMediaStreamSource(micStream);
+        liveProc = liveCtx.createScriptProcessor(4096, 1, 1);
+        const silentGain = liveCtx.createGain();
+        silentGain.gain.value = 0;
+
+        liveProc.onaudioprocess = (e) => {
+          if (!liveWs || liveWs.readyState !== WebSocket.OPEN) return;
+          const copy = new Float32Array(e.inputBuffer.getChannelData(0));
+          liveWs.send(copy.buffer);
+        };
+
+        micSource.connect(liveProc);
+        liveProc.connect(silentGain).connect(liveCtx.destination);
+
+        $("micBtn").textContent = "Stop Live Mic";
+        $("micBtn").className = "btn danger";
+      }
+
+      $("micBtn").addEventListener("click", () => (micStream ? stopLiveMic() : startLiveMic()));
+
+      function encodeWav(samples, sampleRate) {
+        const buffer = new ArrayBuffer(44 + samples.length * 2);
+        const view = new DataView(buffer);
+        const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+        writeStr(0, "RIFF");
+        view.setUint32(4, 36 + samples.length * 2, true);
+        writeStr(8, "WAVE");
+        writeStr(12, "fmt ");
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, sampleRate * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        writeStr(36, "data");
+        view.setUint32(40, samples.length * 2, true);
+        let offset = 44;
+        for (let i = 0; i < samples.length; i++, offset += 2) {
+          const s = Math.max(-1, Math.min(1, samples[i]));
+          view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+        }
+        return new Blob([buffer], { type: "audio/wav" });
+      }
+
+      async function enhanceBlob(blob, filename, statusEl) {
+        const fd = new FormData();
+        fd.append("file", blob, filename);
+        fd.append("atten_lim_db", $("attenSlider").value);
+        fd.append("post_filter", $("chkPf").checked ? "true" : "false");
+        fd.append("highpass_hz", $("chkHp").checked ? "80" : "0");
+        fd.append("notch_hz", $("selNotch").value);
+
+        statusEl.textContent = "Processing with DeepFilterNet3 + Silero VAD…";
+        const res = await fetch("/api/enhance", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Enhance failed");
+
+        document.querySelectorAll(".sc-btn").forEach((b) => b.classList.remove("active"));
+        await loadPair(data.raw_url, data.enhanced_url, `${data.label} (Custom)`, data, true);
+        statusEl.textContent =
+          `Done in ${data.processing_ms} ms (RTF ${data.rtf.toFixed(3)}) · Δ ${data.reduction_db.toFixed(2)} dB · Speech ${data.vad_speech_pct}%`;
+      }
+
+      $("recBtn").addEventListener("click", async () => {
+        if (isRecording) return;
+        if (micStream) await stopLiveMic();
+        isRecording = true;
+        $("recBtn").disabled = true;
+        $("micBtn").disabled = true;
+        let stream = null, rCtx = null, proc = null;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+          });
+          rCtx = new (window.AudioContext || window.webkitAudioContext)();
+          if (rCtx.state === "suspended") await rCtx.resume();
+          const sr = rCtx.sampleRate;
+          const chunks = [];
+          let totalLen = 0;
+
+          const src = rCtx.createMediaStreamSource(stream);
+          proc = rCtx.createScriptProcessor(4096, 1, 1);
+          const mute = rCtx.createGain();
+          mute.gain.value = 0;
+          proc.onaudioprocess = (e) => {
+            const c = new Float32Array(e.inputBuffer.getChannelData(0));
+            chunks.push(c);
+            totalLen += c.length;
+          };
+          src.connect(proc).connect(mute).connect(rCtx.destination);
+
+          for (let s = 6; s > 0; s--) {
+            $("liveStatus").textContent = `Recording live mic… ${s}s left @ ${sr} Hz`;
+            await new Promise((r) => setTimeout(r, 1000));
+          }
+          proc.disconnect();
+          stream.getTracks().forEach((t) => t.stop());
+          await rCtx.close();
+
+          const merged = new Float32Array(totalLen);
+          let pos = 0;
+          for (const c of chunks) { merged.set(c, pos); pos += c.length; }
+          const wavBlob = encodeWav(merged, sr);
+          await enhanceBlob(wavBlob, "live_mic_6s.wav", $("liveStatus"));
+        } catch (err) {
+          $("liveStatus").textContent = `Record error: ${err.message}`;
+        } finally {
+          if (stream) stream.getTracks().forEach((t) => t.stop());
+          isRecording = false;
+          $("recBtn").disabled = false;
+          $("micBtn").disabled = false;
+        }
+      });
+
+      const dropzone = $("dropzone");
+      const fileInput = $("fileInput");
+      dropzone.addEventListener("click", () => fileInput.click());
+      dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("drag"); });
+      dropzone.addEventListener("dragleave", () => dropzone.classList.remove("drag"));
+      dropzone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dropzone.classList.remove("drag");
+        if (e.dataTransfer.files.length) {
+          enhanceBlob(e.dataTransfer.files[0], e.dataTransfer.files[0].name, $("uploadStatus"))
+            .catch((err) => { $("uploadStatus").textContent = err.message; });
+        }
+      });
+      fileInput.addEventListener("change", () => {
+        if (fileInput.files.length) {
+          enhanceBlob(fileInput.files[0], fileInput.files[0].name, $("uploadStatus"))
+            .catch((err) => { $("uploadStatus").textContent = err.message; });
+        }
+      });
+
+      checkHealth();
+      loadScenarios().catch((err) => { $("activeClipName").textContent = err.message; });
+    })();
+  </script>
+</body>
+</html>
