@@ -849,7 +849,9 @@
 
         statusEl.textContent = "Processing with DeepFilterNet3 + Silero VAD…";
         const res = await fetch("/api/enhance", { method: "POST", body: fd });
-        const data = await res.json();
+        const text = await res.text();
+        let data = {};
+        try { data = JSON.parse(text); } catch { data = { detail: text || `HTTP ${res.status}` }; }
         if (!res.ok) throw new Error(data.detail || "Enhance failed");
 
         document.querySelectorAll(".sc-btn").forEach((b) => b.classList.remove("active"));

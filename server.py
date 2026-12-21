@@ -1,7 +1,9 @@
 import asyncio
 import json
 import math
+import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -24,6 +26,15 @@ VAD_MODEL_PATH = BASE_DIR / "models" / "silero_vad.onnx"
 DEMO_DIR = BASE_DIR / "demo_assets"
 INDEX_PATH = BASE_DIR / "index.html"
 UPLOAD_DIR = BASE_DIR / "uploads"
+
+def _resolve_deep_filter_cmd() -> tuple[list[str] | None, str | None]:
+    if BIN_PATH.exists():
+        return [str(BIN_PATH)], None
+    for name in ("deepFilter", "deep-filter-py", "deep-filter"):
+        exe = shutil.which(name)
+        if exe:
+            return [exe], None
+    return None, f"Missing binary: {BIN_PATH} (or install DeepFilterNet / add deepFilter to PATH)"
 
 TARGET_SR = 48000
 VAD_SR = 16000
@@ -206,11 +217,10 @@ class SileroVAD:
 def run_deep_filter_array(
     audio_48k: np.ndarray, atten_lim_db: float, post_filter: bool
 ) -> tuple[np.ndarray, float, float]:
-    """Run official DeepFilterNet3 CLI binary on a 48 kHz mono float32 array."""
-    if not BIN_PATH.exists():
-        raise FileNotFoundError(f"Missing binary: {BIN_PATH}")
-    if not MODEL_PATH.exists():
-        raise FileNotFoundError(f"Missing model: {MODEL_PATH}")
+    """Run DeepFilterNet on a 48 kHz mono float32 array (CLI binary or Python deepFilter)."""
+    cmd_base, err = _resolve_deep_filter_cmd()
+    if not cmd_base:
+        raise FileNotFoundError(err or "DeepFilterNet binary not found")
 
     atten_lim_db = float(np.clip(atten_lim_db, 0.0, 100.0))
     audio_safe = np.clip(audio_48k, -0.98, 0.98).astype(np.float32)
@@ -223,16 +233,13 @@ def run_deep_filter_array(
         out_dir.mkdir()
         sf.write(str(in_wav), audio_safe, TARGET_SR, subtype="PCM_16")
 
-        cmd = [
-            str(BIN_PATH),
-            "-D",
-            "-m",
-            str(MODEL_PATH),
-            "-a",
-            f"{atten_lim_db:.1f}",
-            "-o",
-            str(out_dir),
-        ]
+        cmd = list(cmd_base)
+        # Rust deep-filter CLI expects an explicit model tar.gz; Python deepFilter uses model name/cache.
+        if BIN_PATH.exists() and MODEL_PATH.exists():
+            cmd += ["-D", "-m", str(MODEL_PATH)]
+        else:
+            cmd += ["-m", "DeepFilterNet3"]
+        cmd += ["-a", str(int(round(atten_lim_db))), "-o", str(out_dir)]
         if post_filter:
             cmd.append("--pf")
         cmd.append(str(in_wav))
@@ -241,10 +248,12 @@ def run_deep_filter_array(
         proc = subprocess.run(cmd, capture_output=True, text=True)
         elapsed_s = time.perf_counter() - t0
         if proc.returncode != 0:
-            raise RuntimeError(f"deep-filter failed: {proc.stderr or proc.stdout}")
+            detail = (proc.stderr or proc.stdout or "").strip()
+            raise RuntimeError(f"deep-filter failed: {detail[-1200:]}")
 
-        out_wav = out_dir / "in.wav"
-        if not out_wav.exists():
+        candidates = [out_dir / "in.wav", *sorted(out_dir.glob("*.wav"))]
+        out_wav = next((p for p in candidates if p.exists()), None)
+        if out_wav is None:
             raise FileNotFoundError("deep-filter did not produce output WAV.")
         enh, enh_sr = sf.read(str(out_wav), dtype="float32", always_2d=True)
         enh_mono = enh.mean(axis=1)
@@ -276,8 +285,8 @@ def serve_index() -> FileResponse:
 def health() -> dict[str, Any]:
     return {
         "brand": "Melouz",
-        "deep_filter_ready": BIN_PATH.exists(),
-        "model_ready": MODEL_PATH.exists(),
+        "deep_filter_ready": BIN_PATH.exists() or shutil.which("deepFilter") is not None or shutil.which("deep-filter-py") is not None,
+        "model_ready": MODEL_PATH.exists() or shutil.which("deepFilter") is not None or shutil.which("deep-filter-py") is not None,
         "vad_ready": vad_engine.ready,
         "vad_mode": vad_engine.mode,
         "vad_error": vad_engine.error,
@@ -317,15 +326,24 @@ async def enhance_upload(
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="File exceeds 30 MB limit")
 
+    suffix = Path(file.filename or "upload.wav").suffix.lower() or ".wav"
+    if suffix not in {".wav", ".flac", ".ogg"}:
+        suffix = ".wav"
+    tmp_in = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
     try:
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=True) as tmp_in:
+        try:
             tmp_in.write(data)
-            tmp_in.flush()
+            tmp_in.close()
             audio, src_sr = sf.read(tmp_in.name, dtype="float32", always_2d=True)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=400, detail=f"Could not decode audio (use WAV/FLAC/OGG): {exc}"
-        )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=400, detail=f"Could not decode audio (use WAV/FLAC/OGG): {exc}"
+            )
+    finally:
+        try:
+            os.unlink(tmp_in.name)
+        except FileNotFoundError:
+            pass
 
     mono = audio.mean(axis=1)
     if mono.size == 0:
