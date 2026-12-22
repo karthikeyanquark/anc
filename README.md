@@ -1,6 +1,6 @@
 # Melouz
 
-Melouz is a CPU-oriented audio enhancement demo. It provides a browser interface for comparing pre-generated noise scenarios, enhancing uploaded recordings, and monitoring live microphone audio. Audio enhancement uses the DeepFilterNet3 command-line program; live speech detection uses Silero VAD.
+Melouz is a CUDA-accelerated audio enhancement demo. It provides a browser interface for comparing pre-generated noise scenarios, enhancing uploaded recordings, and monitoring live microphone audio. Audio enhancement runs DeepFilterNet3 ONNX models on the GPU via ONNX Runtime CUDA; live speech detection uses Silero VAD on CUDA. A CPU fallback (ONNX Runtime CPU / Rust `deep-filter` CLI) is used automatically when CUDA is unavailable.
 
 ## Features
 
@@ -13,21 +13,21 @@ Melouz is a CPU-oriented audio enhancement demo. It provides a browser interface
 ## Requirements
 
 - Python 3.10 or later.
+- NVIDIA GPU with a driver supporting CUDA 13.0 or newer (e.g. RTX 3050 with driver 580+). No separate system CUDA toolkit installation is needed: `onnxruntime-gpu[cuda,cudnn]` installs the CUDA 13 and cuDNN 9 runtime libraries inside the Python virtual environment, leaving the system driver untouched.
 - The runtime files below, which are not included in this repository:
-  - `bin/deep-filter` — the DeepFilterNet CLI executable.
-  - `models/DeepFilterNet3_onnx.tar.gz` — the DeepFilterNet3 model.
+  - `models/DeepFilterNet3_onnx.tar.gz` — the DeepFilterNet3 ONNX model (required for GPU enhancement).
   - `models/silero_vad.onnx` — the Silero VAD ONNX model (optional; speech detection reports as unavailable without a working model).
+  - `bin/deep-filter` — the DeepFilterNet CPU CLI executable (only needed as a fallback if the ONNX model is missing).
 
-The binary and models are ignored by Git. Obtain them from their respective upstream projects and place them at these paths before running audio enhancement. The application can start without the Silero VAD model, but enhancement requires both the DeepFilterNet executable and model.
+The binary and models are ignored by Git. Obtain them from their respective upstream projects and place them at these paths before running audio enhancement. The application can start without the Silero VAD model, but enhancement requires `models/DeepFilterNet3_onnx.tar.gz` (or the fallback `bin/deep-filter` executable).
 
 ## Setup and run
 
-From the repository root, create a virtual environment and install the pinned Python dependencies:
+From the repository root, create a virtual environment and install the pinned Python dependencies with `uv`:
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
+uv venv .venv
+uv pip install -r requirements.txt
 ```
 
 After adding the required runtime files, start the server:
@@ -38,7 +38,7 @@ python -m uvicorn server:app --host 127.0.0.1 --port 8000
 
 Open <http://127.0.0.1:8000> in a browser. Microphone access requires browser permission; use headphones before enabling processed audio monitoring to avoid feedback.
 
-The health endpoint at <http://127.0.0.1:8000/api/health> reports whether the enhancement and VAD components are ready.
+The health endpoint at <http://127.0.0.1:8000/api/health> reports whether the enhancement and VAD components are ready, plus `cuda_available`, `deep_filter_device`, and `vad_device`. Both models use `CUDAExecutionProvider` when available and fall back to CPU automatically.
 
 ## Regenerate demo audio
 

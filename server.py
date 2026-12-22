@@ -19,6 +19,22 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from scipy.signal import butter, iirnotch, resample_poly, sosfilt, tf2sos
 
+from df_gpu import DeepFilterGPU
+
+
+def _ort_providers() -> list[str]:
+    if "CUDAExecutionProvider" in ort.get_available_providers():
+        try:
+            ort.preload_dlls(directory="")
+        except Exception:
+            pass
+        return ["CUDAExecutionProvider", "CPUExecutionProvider"]
+    return ["CPUExecutionProvider"]
+
+
+ORT_PROVIDERS = _ort_providers()
+CUDA_AVAILABLE = "CUDAExecutionProvider" in ORT_PROVIDERS
+
 BASE_DIR = Path(__file__).resolve().parent
 BIN_PATH = BASE_DIR / "bin" / "deep-filter"
 MODEL_PATH = BASE_DIR / "models" / "DeepFilterNet3_onnx.tar.gz"
@@ -101,6 +117,7 @@ class SileroVAD:
         self.mode = "unavailable"
         self.input_info: list[tuple[str, Any, str]] = []
         self.session: ort.InferenceSession | None = None
+        self.device = "cpu"
         self.sr_is_1d = False
         self.fixed_len: int | None = None
         self.state_shape = (2, 1, 128)
@@ -114,8 +131,9 @@ class SileroVAD:
             opts.intra_op_num_threads = 1
             opts.inter_op_num_threads = 1
             sess = ort.InferenceSession(
-                str(model_path), sess_options=opts, providers=["CPUExecutionProvider"]
+                str(model_path), sess_options=opts, providers=ORT_PROVIDERS
             )
+            self.device = sess.get_providers()[0]
             inputs = {inp.name: inp for inp in sess.get_inputs()}
             self.input_info = [(i.name, i.shape, i.type) for i in sess.get_inputs()]
 
@@ -217,7 +235,14 @@ class SileroVAD:
 def run_deep_filter_array(
     audio_48k: np.ndarray, atten_lim_db: float, post_filter: bool
 ) -> tuple[np.ndarray, float, float]:
-    """Run DeepFilterNet on a 48 kHz mono float32 array (CLI binary or Python deepFilter)."""
+    """Run DeepFilterNet3 on a 48 kHz mono float32 array (CUDA ONNX, else CPU CLI)."""
+    if df_gpu_engine is not None:
+        t0 = time.perf_counter()
+        enh_mono = df_gpu_engine.process(audio_48k, atten_lim_db, post_filter)
+        elapsed_s = time.perf_counter() - t0
+        dur_s = max(audio_48k.size / TARGET_SR, 1e-3)
+        return enh_mono, elapsed_s / dur_s, elapsed_s * 1000.0
+
     cmd_base, err = _resolve_deep_filter_cmd()
     if not cmd_base:
         raise FileNotFoundError(err or "DeepFilterNet binary not found")
@@ -269,6 +294,13 @@ def prune_uploads() -> None:
         stale.unlink(missing_ok=True)
 
 
+df_gpu_engine: DeepFilterGPU | None = None
+if MODEL_PATH.exists():
+    try:
+        df_gpu_engine = DeepFilterGPU(MODEL_PATH, providers=ORT_PROVIDERS)
+    except Exception as exc:
+        print(f"DeepFilterNet GPU init failed, using CPU CLI fallback: {exc}", flush=True)
+
 vad_engine = SileroVAD(VAD_MODEL_PATH)
 app = FastAPI(title="Melouz Audio Engine")
 app.mount("/demo_assets", StaticFiles(directory=str(DEMO_DIR)), name="demo_assets")
@@ -291,6 +323,9 @@ def health() -> dict[str, Any]:
         "vad_mode": vad_engine.mode,
         "vad_error": vad_engine.error,
         "vad_inputs": vad_engine.input_info,
+        "cuda_available": CUDA_AVAILABLE,
+        "deep_filter_device": df_gpu_engine.device if df_gpu_engine else "cpu (cli)",
+        "vad_device": vad_engine.device,
     }
 
 
